@@ -1,0 +1,84 @@
+# One toolchain for developers, git hooks and CI: `mise install`, `mise run setup`, then `mise run check`.
+min_version = "2026.12.14"
+
+[settings]
+experimental = true # daemons
+
+[tools]
+go = "1.27.5"
+node = "26.15.1"
+pnpm = "12.30.1"
+golangci-lint = "2.16.0"
+hk = "2.18.0"
+pkl = "0.33.2"
+pitchfork = "2.39.0"
+arbitre = "3.1.0"
+shellcheck = "0.12.0"
+
+[env]
+_.path = ["{{config_root}}/node_modules/.bin", "{{config_root}}/frontend/node_modules/.bin"]
+
+[tasks.setup]
+description = "Install dependencies and git hooks"
+run = [
+  "pnpm install --frozen-lockfile",
+  "pnpm --dir frontend exec playwright install chromium",
+  "go -C backend mod download",
+  "hk install",
+]
+
+[tasks.gen]
+description = "Regenerate OpenAPI, Go server and TS client from api/main.tsp"
+run = ["tsp compile api", "go -C backend generate ./...", "orval"]
+
+[tasks."gen:check"]
+description = "Fail if generated code differs from what `gen` produces"
+run = '''
+set -eu
+snapshot() { find api/openapi.yaml backend/internal/api frontend/src/api/generated -type f | LC_ALL=C sort | xargs shasum; }
+before=$(snapshot)
+mise run gen
+if [ "$before" != "$(snapshot)" ]; then
+  echo "Generated code was stale or edited by hand. Regenerated it: review and commit the changes." >&2
+  exit 1
+fi
+'''
+
+[tasks.lint]
+description = "Run linters and formatters (check only)"
+run = "hk check --all --step golangci_lint --step oxfmt --step oxlint --step arbitre"
+
+[tasks.test]
+description = "Run tests"
+run = "go -C backend test ./..."
+
+[tasks."test:e2e"]
+description = "Run Playwright e2e tests against a production build"
+dir = "frontend"
+run = "playwright test"
+
+[tasks.build]
+description = "Build backend binary and frontend bundle (includes tsc)"
+run = ["go -C backend build -o bin/server ./cmd/server", "pnpm --dir frontend build"]
+
+[tasks.check]
+description = "Run every check: the same set CI runs"
+run = "hk check --all"
+
+[tasks.fix]
+description = "Apply automatic fixes"
+run = "hk fix --all"
+
+[tasks.dev]
+description = "Start backend and frontend dev servers in the background"
+run = "mise daemons start backend frontend && mise daemons status"
+
+[daemons.backend]
+run = "cd backend && exec go run ./cmd/server"
+ready_port = 8080
+
+[daemons.frontend]
+# pitchfork's ready_port probes 127.0.0.1 only, while Vite's default `localhost` binds just ::1 on macOS:
+# without an explicit IPv4 host the daemon never becomes ready and `mise daemons start` hangs.
+run = "cd frontend && exec vite --host 127.0.0.1 --port 5173 --strictPort"
+ready_port = 5173

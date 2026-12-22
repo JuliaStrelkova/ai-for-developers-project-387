@@ -1,0 +1,4 @@
+node_modules/
+backend/bin/
+frontend/test-results/
+frontend/playwright-report/

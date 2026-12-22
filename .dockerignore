@@ -1,0 +1,12 @@
+# Only the sources the Dockerfile copies.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!backend
+!frontend
+backend/bin
+**/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
