@@ -28,6 +28,7 @@ api/main.tsp ─tsp─> api/openapi.yaml ─ogen──> backend/internal/api/oas
 - `frontend/`: React + Vite + Mantine. В dev Vite проксирует `/api` на backend.
 - Прод: один контейнер из `Dockerfile`. Go-сервер раздаёт сборку фронта из `STATIC_DIR` (в dev не задан). Версии инструментов в `Dockerfile` держи равными `mise.toml`.
 - Деплой: сервис `call-booking` на Render собирается из ветки `main` первого проекта (`ai-for-developers-project-386`), пуш в этот репозиторий его не обновляет. Управление через MCP `render` (`.mcp.json`). Каждый деплой стирает данные: они в памяти.
+- Агент в GitHub: комментарий `/claude <задача>` запускает `.github/workflows/claude.yml`. Описание и ограничения: README, «Агент в GitHub». Команды, разрешённые агенту: `.github/claude/settings.json`; новую команду для него добавляй туда.
 - Fetch-клиент orval **не бросает** исключение на не-2xx: проверяй `res.status`, а не `isError`.
 
 ## Правила
