@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: mise run setup
+      - name: System deps for Playwright Chromium
+        run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: mise run check
+      - name: Conventional Commits in this push
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then base="$BEFORE"; else base="$AFTER~1"; fi
+          git rev-list --no-merges "$base..$AFTER" | while read -r sha; do
+            git log -1 --format=%B "$sha" > "$RUNNER_TEMP/msg"
+            hk util check-conventional-commit "$RUNNER_TEMP/msg" || { echo "::error::$sha is not a Conventional Commit"; exit 1; }
+          done

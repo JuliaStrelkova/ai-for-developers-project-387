@@ -1,0 +1,59 @@
+amends "hk:/Config.pkl"
+import "hk:/Builtins.pkl"
+
+// Linters and formatters: fast, run on staged files before each commit.
+local lint = new Mapping<String, Step> {
+  ["golangci_lint"] = Builtins.golangci_lint
+  ["oxfmt"] = Builtins.oxfmt
+  ["oxlint"] {
+    glob = List("**/*.ts", "**/*.tsx")
+    dir = "frontend"
+    check = "oxlint --deny-warnings"
+  }
+  ["arbitre"] = Builtins.arbitre
+}
+
+// Whole-project checks: pre-push, `mise run check` and CI.
+local all = (lint) {
+  ["test"] {
+    glob = List("backend/**")
+    check = "mise run test"
+  }
+  ["e2e"] {
+    glob = List("frontend/**", "backend/**")
+    depends = List("build")
+    check = "mise run test:e2e"
+  }
+  ["build"] {
+    glob = List("backend/**", "frontend/**")
+    check = "mise run build"
+  }
+  ["generated"] {
+    glob = List("api/**", "orval.config.ts", "backend/**", "frontend/src/api/**")
+    exclusive = true
+    check = "mise run gen:check"
+  }
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = lint
+  }
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] = Builtins.check_conventional_commit
+    }
+  }
+  ["pre-push"] {
+    steps = all
+  }
+  ["check"] {
+    steps = all
+  }
+  ["fix"] {
+    fix = true
+    steps = lint
+  }
+}

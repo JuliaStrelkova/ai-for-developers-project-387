@@ -1,0 +1,11 @@
+{
+  "name": "call-booking",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@typespec/compiler": "^1.19.0",
+    "@typespec/http": "^1.19.0",
+    "@typespec/openapi3": "^1.19.0",
+    "orval": "^8.54.0"
+  }
+}

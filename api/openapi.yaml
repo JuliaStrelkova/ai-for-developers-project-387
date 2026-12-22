@@ -1,0 +1,369 @@
+openapi: 3.0.0
+info:
+  title: Call Booking API
+  description: 'Calendar: владелец публикует типы событий, гость бронирует свободный слот.'
+  version: 0.0.0
+tags:
+  - name: system
+  - name: owner
+  - name: event-types
+  - name: bookings
+paths:
+  /api/bookings:
+    get:
+      operationId: listBookings
+      description: Предстоящие бронирования всех типов событий (ещё не закончившиеся), по возрастанию начала.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Booking'
+      tags:
+        - bookings
+    post:
+      operationId: createBooking
+      description: |-
+        Забронировать слот. 400, если старт не является слотом окна записи (вне сетки, рабочих часов, окна или в прошлом);
+        404, если типа события нет; 409, если интервал пересекается с любым существующим бронированием.
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - bookings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingRequest'
+  /api/event-types:
+    get:
+      operationId: listEventTypes
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventType'
+      tags:
+        - event-types
+    post:
+      operationId: createEventType
+      description: Создать тип события. 409, если id уже занят.
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventType'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - event-types
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventType'
+  /api/event-types/{id}:
+    get:
+      operationId: getEventType
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventType'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - event-types
+  /api/event-types/{id}/slots:
+    get:
+      operationId: listSlots
+      description: Все свободные слоты окна записи для типа события, по возрастанию начала.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Slot'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - event-types
+  /api/health:
+    get:
+      operationId: getHealth
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+      tags:
+        - system
+  /api/owner:
+    get:
+      operationId: getOwner
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Owner'
+      tags:
+        - owner
+components:
+  schemas:
+    Booking:
+      type: object
+      required:
+        - id
+        - eventTypeId
+        - eventTypeTitle
+        - start
+        - end
+        - guestName
+        - guestEmail
+        - createdAt
+      properties:
+        id:
+          type: string
+        eventTypeId:
+          type: string
+        eventTypeTitle:
+          type: string
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        guestName:
+          type: string
+        guestEmail:
+          type: string
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      description: Занятый гостем интервал конкретного типа события.
+    BookingRequest:
+      type: object
+      required:
+        - eventTypeId
+        - start
+        - guestName
+        - guestEmail
+      properties:
+        eventTypeId:
+          type: string
+        start:
+          type: string
+          format: date-time
+          description: Старт одного из свободных слотов этого типа события.
+        guestName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+        guestEmail:
+          type: string
+          maxLength: 254
+          pattern: ^[^@\s]+@[^@\s]+\.[^@\s]+$
+        comment:
+          type: string
+          maxLength: 1000
+      description: Данные гостя для бронирования слота. Конец интервала сервер считает по длительности типа события.
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+      description: 'Единый формат ошибки: человекочитаемое сообщение на русском.'
+    EventType:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - durationMinutes
+      properties:
+        id:
+          type: string
+          pattern: ^[a-z0-9-]{1,64}$
+          description: Задаёт владелец, используется в ссылке на запись. Уникален и неизменяем.
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        durationMinutes:
+          type: number
+          enum:
+            - 30
+            - 60
+            - 90
+            - 120
+            - 150
+            - 180
+            - 210
+            - 240
+      description: 'Тип события: шаблон встречи, на который гость бронирует слот.'
+    Health:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+    Owner:
+      type: object
+      required:
+        - name
+        - timezone
+        - workingHours
+        - slotStepMinutes
+        - bookingWindowDays
+      properties:
+        name:
+          type: string
+        timezone:
+          type: string
+          description: Часовой пояс IANA, в котором заданы рабочие часы и показываются все времена.
+          example: Europe/Moscow
+        workingHours:
+          $ref: '#/components/schemas/WorkingHours'
+        slotStepMinutes:
+          type: integer
+          format: int64
+          description: Шаг стартов слотов, общий для всех типов событий.
+        bookingWindowDays:
+          type: integer
+          format: int64
+          description: Длина окна записи в календарных днях, начиная с сегодняшнего.
+      description: Единственный заранее заданный профиль владельца календаря.
+    Slot:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+      description: Свободный интервал длительностью в тип события. Времена в часовом поясе владельца.
+    Weekday:
+      type: string
+      enum:
+        - mon
+        - tue
+        - wed
+        - thu
+        - fri
+        - sat
+        - sun
+    WorkingHours:
+      type: object
+      required:
+        - days
+        - start
+        - end
+      properties:
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/Weekday'
+        start:
+          type: string
+          description: Начало рабочего дня, HH:MM в часовом поясе владельца.
+          example: '09:00'
+        end:
+          type: string
+          description: Конец рабочего дня, HH:MM в часовом поясе владельца.
+          example: '18:00'
+      description: 'Рабочие часы владельца: любой слот целиком лежит внутри них.'

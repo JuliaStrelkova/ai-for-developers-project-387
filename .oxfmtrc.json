@@ -1,0 +1,13 @@
+{
+  "$schema": "./frontend/node_modules/oxfmt/configuration_schema.json",
+  "semi": false,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "api/openapi.yaml",
+    "frontend/src/api/generated/**",
+    "frontend/dist/**",
+    "pnpm-lock.yaml",
+    "CHANGELOG.md",
+    ".release-please-manifest.json"
+  ]
+}
