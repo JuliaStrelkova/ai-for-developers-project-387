@@ -120,7 +120,14 @@ function BookingScreen({
     queryClient.invalidateQueries({ queryKey: getListSlotsQueryKey(eventType.id) })
 
   if (booked) {
-    return <BookingConfirmation booking={booked} eventType={eventType} timeZone={tz} />
+    return (
+      <BookingConfirmation
+        booking={booked}
+        eventType={eventType}
+        ownerName={owner.name}
+        timeZone={tz}
+      />
+    )
   }
 
   return (
