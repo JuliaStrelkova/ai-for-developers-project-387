@@ -14,6 +14,7 @@ pkl = "0.33.2"
 pitchfork = "2.39.0"
 arbitre = "3.1.0"
 shellcheck = "0.12.0"
+jq = "1.8.2"
 
 [env]
 _.path = ["{{config_root}}/node_modules/.bin", "{{config_root}}/frontend/node_modules/.bin"]
@@ -51,6 +52,10 @@ run = "hk check --all --step golangci_lint --step oxfmt --step oxlint --step arb
 [tasks.test]
 description = "Run tests"
 run = "go -C backend test ./..."
+
+[tasks."test:review"]
+description = "Run the tests of the review workflow"
+run = "node --test .github/claude/review.test.mjs"
 
 [tasks."test:e2e"]
 description = "Run Playwright e2e tests against a production build"
