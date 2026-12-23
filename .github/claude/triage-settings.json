@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "blockReadsOutsideWorkingDirectories": true,
+    "allow": ["Read", "Grep", "Glob", "Bash(gh issue view *)", "Bash(gh issue list *)"]
+  }
+}
