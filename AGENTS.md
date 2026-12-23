@@ -37,6 +37,7 @@ api/main.tsp ─tsp─> api/openapi.yaml ─ogen──> backend/internal/api/oas
 - Правила линтеров не отключать. Исключение должно быть узким (путь + правило), с причиной, и только по решению человека.
 - Коммиты: [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `test:`, `refactor:`). Проверяет хук commit-msg и CI.
 - Коммит ссылается на тикет в теле: `Closes #N`, если закрывает его, иначе `Refs #N`. Нет тикета — сначала заведи (см. Issue tracker).
+- Описание PR — по шаблону `.github/pull_request_template.md`, все разделы заполнены: проверки (команды, ссылки на прогоны, проверенный SHA), риск, откат. Пиши только то, что действительно запускал.
 - Релизы ведёт release-please: из Conventional Commits в `main` он держит открытым release-PR с версией и `CHANGELOG.md`. Мерж release-PR = релиз. Версию и CHANGELOG руками не править.
 - `.github/workflows/hexlet-check.yml` не трогать и не переименовывать репозиторий.
 
