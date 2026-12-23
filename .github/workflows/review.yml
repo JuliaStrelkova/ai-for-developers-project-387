@@ -73,6 +73,8 @@ jobs:
           npm ci --prefix .github/claude
           echo "$GITHUB_WORKSPACE/.github/claude/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Run the reviewer
+        # Less than the job has: a job that runs out of time is cancelled and would not report the failure.
+        timeout-minutes: 12
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           DISABLE_AUTOUPDATER: '1'

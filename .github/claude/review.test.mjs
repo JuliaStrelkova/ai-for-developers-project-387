@@ -11,10 +11,10 @@ import { parse } from 'yaml'
 const workflow = parse(readFileSync(new URL('../workflows/review.yml', import.meta.url), 'utf8'))
 const script = (name) => workflow.jobs.review.steps.find((s) => s.name === name).run
 
-// Answers the run history through the --jq expression of the step and records comments.
+// Answers an API request with response.json through the --jq expression of the step and records comments.
 const gh = `#!/bin/bash
 case "$1" in
-  api) printf '%s\\n' "$@" > "$DIR/query"; jq "\${@: -1}" "$DIR/runs.json" ;;
+  api) printf '%s\\n' "$@" > "$DIR/query"; jq "\${@: -1}" "$DIR/response.json" ;;
   pr) printf '%s' "\${@: -1}" > "$DIR/comment" ;;
 esac
 `
@@ -26,7 +26,7 @@ const run = (id, conclusion, run_attempt = 1) => ({ id, conclusion, run_attempt 
 function checkLimit(history, attempt = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'review-'))
   writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 })
-  writeFileSync(join(dir, 'runs.json'), JSON.stringify({ workflow_runs: history }))
+  writeFileSync(join(dir, 'response.json'), JSON.stringify({ workflow_runs: history }))
   writeFileSync(join(dir, 'output'), '')
   const { status, stdout, stderr } = spawnSync(
     'bash',
@@ -134,4 +134,58 @@ test('instructions of the pull request do not reach the reviewer', () => {
     kept.filter((path) => !existsSync(join(dir, path))),
     [],
   )
+})
+
+test('the prompt has the criteria and only comments of trusted authors', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-'))
+  const comment = (author_association, login) => ({
+    author_association,
+    user: { login },
+    body: `text of ${login}`,
+  })
+  const comments = [
+    comment('OWNER', 'owner'),
+    comment('MEMBER', 'member'),
+    comment('COLLABORATOR', 'collaborator'),
+    comment('NONE', 'github-actions[bot]'),
+    comment('NONE', 'stranger'),
+    comment('CONTRIBUTOR', 'contributor'),
+    comment('NONE', 'other[bot]'),
+  ]
+  writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 })
+  writeFileSync(
+    join(dir, 'claude'),
+    `#!/bin/bash\necho '{"subtype":"success","is_error":false,"structured_output":{}}'\n`,
+    { mode: 0o755 },
+  )
+  writeFileSync(join(dir, 'response.json'), JSON.stringify(comments))
+  writeFileSync(join(dir, 'REVIEW.md'), 'criteria of the base branch')
+  mkdirSync(join(dir, '.github/claude'), { recursive: true })
+  writeFileSync(join(dir, '.github/claude/review-schema.json'), '{}')
+
+  const { status, stderr } = spawnSync('bash', ['-e', '-c', script('Run the reviewer')], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      DIR: dir,
+      RUNNER_TEMP: dir,
+      GH_REPO: 'owner/repo',
+      NUMBER: '15',
+      HEAD_SHA: SHA,
+    },
+  })
+  assert.equal(status, 0, stderr)
+  const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8')
+  assert.match(prompt, /criteria of the base branch/)
+  assert.deepEqual(
+    [...prompt.matchAll(/text of ([\w[\]-]+)/g)].map((m) => m[1]),
+    ['owner', 'member', 'collaborator', 'github-actions[bot]'],
+  )
+})
+
+test('a review that runs out of time fails its step, so that the failure is reported', () => {
+  const { steps, 'timeout-minutes': limit } = workflow.jobs.review
+  const step = steps.find((s) => s.name === 'Run the reviewer')
+  assert.ok(step['timeout-minutes'] < limit)
 })
