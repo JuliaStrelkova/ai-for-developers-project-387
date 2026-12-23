@@ -54,7 +54,7 @@ description = "Run tests"
 run = "go -C backend test ./..."
 
 [tasks."test:workflows"]
-description = "Run the tests of the review and triage workflows"
+description = "Run the tests of the review, triage and audit workflows"
 run = "node --test .github/claude/*.test.mjs"
 
 [tasks."test:e2e"]

@@ -1,0 +1,8 @@
+{
+  "name": "audit",
+  "private": true,
+  "description": "Lighthouse for .github/workflows/audit.yml",
+  "dependencies": {
+    "lighthouse": "13.9.1"
+  }
+}
