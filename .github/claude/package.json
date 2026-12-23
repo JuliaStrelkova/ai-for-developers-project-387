@@ -1,7 +1,7 @@
 {
   "name": "claude-agent",
   "private": true,
-  "description": "Claude Code CLI for .github/workflows/claude.yml, review.yml and triage.yml, locked here so that it does not shadow a developer's own claude",
+  "description": "Claude Code CLI for .github/workflows/claude.yml, review.yml, triage.yml and audit.yml, locked here so that it does not shadow a developer's own claude",
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.352"
   }
