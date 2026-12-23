@@ -2,16 +2,6 @@
   "permissions": {
     "defaultMode": "dontAsk",
     "blockReadsOutsideWorkingDirectories": true,
-    "blockWritesOutsideWorkingDirectories": true,
-    "allow": [
-      "Read",
-      "Grep",
-      "Glob",
-      "Write",
-      "Bash(gh issue list *)",
-      "Bash(gh issue view *)",
-      "Bash(gh issue create --label audit *)",
-      "Bash(gh issue comment *)"
-    ]
+    "allow": ["Read", "Grep", "Glob"]
   }
 }
