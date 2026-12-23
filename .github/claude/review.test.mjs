@@ -1,7 +1,14 @@
 // Runs steps of .github/workflows/review.yml as they are written there, with a stand-in for gh.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -11,11 +18,16 @@ import { parse } from 'yaml'
 const workflow = parse(readFileSync(new URL('../workflows/review.yml', import.meta.url), 'utf8'))
 const script = (name) => workflow.jobs.review.steps.find((s) => s.name === name).run
 
-// Answers an API request with response.json through the --jq expression of the step and records comments.
+// Answers an API request with response.json, through the --jq expression if there is one,
+// and records what the step sends: the comment in the discussion and the review.
 const gh = `#!/bin/bash
-case "$1" in
-  api) printf '%s\\n' "$@" > "$DIR/query"; jq "\${@: -1}" "$DIR/response.json" ;;
-  pr) printf '%s' "\${@: -1}" > "$DIR/comment" ;;
+last="\${@: -1}"
+case "$*" in
+  "pr comment"*--body-file*) cp "$last" "$DIR/comment" ;;
+  "pr comment"*) printf '%s' "$last" > "$DIR/comment" ;;
+  *--input*) while [ "$1" != --input ]; do shift; done; cp "$2" "$DIR/review" ;;
+  *--jq*) printf '%s\\n' "$@" > "$DIR/query"; jq "$last" "$DIR/response.json" ;;
+  *) cat "$DIR/response.json" ;;
 esac
 `
 
@@ -188,4 +200,88 @@ test('a review that runs out of time fails its step, so that the failure is repo
   const { steps, 'timeout-minutes': limit } = workflow.jobs.review
   const step = steps.find((s) => s.name === 'Run the reviewer')
   assert.ok(step['timeout-minutes'] < limit)
+})
+
+function publish(findings) {
+  const dir = mkdtempSync(join(tmpdir(), 'review-'))
+  const patch = [
+    '@@ -1,3 +1,4 @@ package main',
+    ' line 1',
+    '-old line 2',
+    '+line 2',
+    '+line 3',
+    ' line 4',
+    '@@ -20,2 +21,2 @@ func main() {',
+    ' line 21',
+    '-old line 22',
+    '+line 22',
+  ].join('\n')
+  // --slurp gives a list of pages; a binary file has no patch.
+  const pages = [[{ filename: 'main.go', patch }], [{ filename: 'logo.png' }]]
+  const answer = { summary: 'Verdict', spec: '#13', scenarios: [], findings }
+  writeFileSync(join(dir, 'gh'), gh, { mode: 0o755 })
+  writeFileSync(join(dir, 'response.json'), JSON.stringify(pages))
+  writeFileSync(join(dir, 'result.json'), JSON.stringify({ structured_output: answer }))
+  mkdirSync(join(dir, '.github/claude'), { recursive: true })
+  copyFileSync(
+    new URL('format-review.mjs', import.meta.url),
+    join(dir, '.github/claude/format-review.mjs'),
+  )
+  const { status, stderr } = spawnSync('bash', ['-e', '-c', script('Publish the review')], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      DIR: dir,
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: join(dir, 'step-summary'),
+      GH_REPO: 'owner/repo',
+      NUMBER: '15',
+      HEAD_SHA: SHA,
+      RUN_URL: 'https://example.com/run',
+      RUN_NUMBER: '3',
+      MAX_RUNS: '5',
+    },
+  })
+  assert.equal(status, 0, stderr)
+  const read = (name) =>
+    existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null
+  return { comment: read('comment'), review: JSON.parse(read('review')) }
+}
+
+test('findings on lines of the diff become comments on lines, the discussion gets all of them', () => {
+  const finding = (path, line) => ({ severity: 'major', path, line, text: `about ${path}:${line}` })
+  const inDiff = [1, 2, 3, 4, 21, 22].map((line) => finding('main.go', line))
+  const outside = [
+    finding('main.go', 5),
+    finding('main.go', 20),
+    finding('main.go', 23),
+    finding('main.go', null),
+    finding('logo.png', 1),
+    finding('other.go', 1),
+    finding(null, null),
+  ]
+  const { comment, review } = publish([...inDiff, ...outside])
+
+  assert.equal(review.commit_id, SHA)
+  assert.equal(review.event, 'COMMENT')
+  assert.deepEqual(
+    review.comments,
+    inDiff.map((f) => ({
+      path: f.path,
+      line: f.line,
+      side: 'RIGHT',
+      body: `**major**: ${f.text}`,
+    })),
+  )
+  for (const f of [...inDiff, ...outside]) assert.ok(comment.includes(`: ${f.text}\n`), f.text)
+  assert.match(comment, new RegExp(`Проверенный SHA: \`${SHA}\``))
+  assert.match(comment, /Запуск 3 из 5, \[логи\]\(https:\/\/example\.com\/run\)/)
+})
+
+test('without findings on lines only the discussion gets a comment', () => {
+  const { comment, review } = publish([])
+  assert.equal(review, null)
+  assert.match(comment, /Замечания: нет/)
+  assert.match(comment, new RegExp(SHA))
 })
