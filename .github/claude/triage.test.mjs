@@ -49,45 +49,83 @@ test('tickets that the skills prepared are not analysed again', () => {
   assert.equal(starts({ labels: ['enhancement', 'ready-for-agent'] }), false)
 })
 
-test('issues wait for each other and none is lost', () => {
-  assert.deepEqual(workflow.concurrency, { group: 'triage', queue: 'max' })
+test('issues to analyse wait for each other, skipped ones do not take a place in the queue', () => {
+  assert.deepEqual(workflow.concurrency, {
+    group: `triage-\${{ ${job.if} && 'queue' || github.run_id }}`,
+    queue: 'max',
+  })
 })
 
 test('an analysis that runs out of time fails its step, so that the failure is reported', () => {
   assert.ok(step('Analyse the issue')['timeout-minutes'] < job['timeout-minutes'])
 })
 
-test('the agent gets the instruction, the issue gets the answer', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'triage-'))
-  const answer = { subtype: 'success', is_error: false, result: '### Потребность\nТекст "ответа"' }
-  writeFileSync(join(dir, 'answer.json'), JSON.stringify(answer))
+const RUN_URL = 'https://example.com/run'
+
+// Runs a step in dir; what it posts is in posted.md, where it posts in target.
+function runStep(dir, name) {
   writeFileSync(join(dir, 'claude'), '#!/bin/bash\ncat "$DIR/answer.json"\n', { mode: 0o755 })
   writeFileSync(
     join(dir, 'gh'),
-    '#!/bin/bash\necho "${@:1:3}" > "$DIR/target"; cp "${@: -1}" "$DIR/posted.md"\n',
+    `#!/bin/bash
+echo "\${@:1:3}" > "$DIR/target"
+if [ "$4" = --body-file ]; then cp "$5" "$DIR/posted.md"; else echo "$5" > "$DIR/posted.md"; fi
+`,
     { mode: 0o755 },
   )
+  return spawnSync('bash', ['-e', '-c', step(name).run], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      DIR: dir,
+      RUNNER_TEMP: dir,
+      GITHUB_STEP_SUMMARY: join(dir, 'step-summary'),
+      GITHUB_SHA: 'dc868fa73a0b7750de13b33377a519c01f8889eb',
+      GH_REPO: 'owner/repo',
+      NUMBER: '16',
+      RUN_URL,
+    },
+  })
+}
+
+function withAnswer(answer) {
+  const dir = mkdtempSync(join(tmpdir(), 'triage-'))
+  writeFileSync(join(dir, 'answer.json'), JSON.stringify(answer))
+  return { dir, read: (name) => readFileSync(join(dir, name), 'utf8') }
+}
+
+const success = { subtype: 'success', is_error: false, result: '### Потребность\nТекст "ответа"' }
+
+test('the agent gets the instruction, the issue gets the answer', () => {
+  const { dir, read } = withAnswer(success)
   for (const name of ['Analyse the issue', 'Publish the analysis']) {
-    const { status, stderr } = spawnSync('bash', ['-e', '-c', step(name).run], {
-      cwd: dir,
-      encoding: 'utf8',
-      env: {
-        PATH: `${dir}:${process.env.PATH}`,
-        DIR: dir,
-        RUNNER_TEMP: dir,
-        GITHUB_STEP_SUMMARY: join(dir, 'step-summary'),
-        GITHUB_SHA: 'dc868fa73a0b7750de13b33377a519c01f8889eb',
-        GH_REPO: 'owner/repo',
-        NUMBER: '16',
-        RUN_URL: 'https://example.com/run',
-      },
-    })
+    const { status, stderr } = runStep(dir, name)
     assert.equal(status, 0, `${name}: ${stderr}`)
   }
-  const read = (name) => readFileSync(join(dir, name), 'utf8')
   assert.match(read('prompt.md'), /Issue #16 has just been opened/)
+  assert.match(read('prompt.md'), /gh issue list --state all --limit 500/)
   assert.equal(read('target'), 'issue comment 16\n')
   assert.match(read('posted.md'), /### Потребность\nТекст "ответа"\n/)
   assert.match(read('posted.md'), /dc868fa73a0b7750de13b33377a519c01f8889eb/)
-  assert.match(read('posted.md'), /https:\/\/example\.com\/run/)
+  assert.ok(read('posted.md').includes(RUN_URL))
+})
+
+test('an answer that is not an analysis fails the step', () => {
+  for (const change of [{ is_error: true }, { subtype: 'error_max_turns' }, { result: '' }]) {
+    const { dir } = withAnswer({ ...success, ...change })
+    assert.notEqual(runStep(dir, 'Analyse the issue').status, 0, JSON.stringify(change))
+  }
+  // With an error GitHub skips the next steps, except those that ask for a failure.
+  assert.equal(step('Publish the analysis').if, undefined)
+  assert.equal(step('Analyse the issue')['continue-on-error'], undefined)
+})
+
+test('the issue learns about a failure', () => {
+  const { dir, read } = withAnswer(success)
+  assert.equal(step('Report a failure').if, 'failure()')
+  assert.equal(runStep(dir, 'Report a failure').status, 0)
+  assert.equal(read('target'), 'issue comment 16\n')
+  assert.match(read('posted.md'), /Разбор не удался/)
+  assert.ok(read('posted.md').includes(RUN_URL))
 })

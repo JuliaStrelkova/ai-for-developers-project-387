@@ -7,8 +7,13 @@ on:
 permissions: {}
 
 # One issue at a time. The others wait: without the queue a third issue would cancel the second one.
+# Issues that the job skips, by the same condition, get a group of their own: the queue has 100 places.
 concurrency:
-  group: triage
+  group: >-
+    triage-${{ github.event.issue.user.type != 'Bot'
+    && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)
+    && !contains(github.event.issue.labels.*.name, 'ready-for-agent')
+    && 'queue' || github.run_id }}
   queue: max
 
 env:
@@ -49,7 +54,8 @@ jobs:
           You run in GitHub Actions for $GH_REPO. Issue #$NUMBER has just been opened. Analyse the need behind it against the
           application as it is now. A person decides what to do next: do not design in detail and do not write code.
           - Read the issue with gh issue view $NUMBER --json number,title,body,labels,comments.
-            Look for duplicates and related work with gh issue list --state all.
+            Look for duplicates and related work with
+            gh issue list --state all --limit 500: by default it shows only the last 30.
           - Study what the need touches: the scenario and the rules in README.md, GLOSSARY.md, docs/adr/, api/main.tsp, the code
             and its tests. Check each statement about the application against the code.
           - Run one shell command per call: only gh issue view and gh issue list are allowed.
