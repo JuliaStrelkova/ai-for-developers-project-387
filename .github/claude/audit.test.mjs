@@ -28,6 +28,11 @@ const answer = (change) => ({
 function setup(answer = success) {
   const dir = mkdtempSync(join(tmpdir(), 'audit-'))
   mkdirSync(join(dir, 'audit'))
+  // Comments go to open issues only: 5 is closed, 99 does not exist.
+  writeFileSync(
+    join(dir, 'audit/issues.json'),
+    '[{"number": 4, "state": "OPEN"}, {"number": 5, "state": "CLOSED"}]',
+  )
   writeFileSync(join(dir, 'answer.json'), JSON.stringify(answer))
   writeFileSync(join(dir, 'claude'), '#!/bin/bash\ncat "$DIR/answer.json"\n', { mode: 0o755 })
   writeFileSync(
@@ -117,9 +122,34 @@ test('without the list of issues the audit stops', () => {
   assert.notEqual(run('Collect the issues').status, 0)
 })
 
+test('the agent gets all issues but the journal, closed ones and comments too', () => {
+  const { dir, run, file } = setup()
+  const listed = (number) => ({
+    number,
+    state: 'CLOSED',
+    stateReason: 'NOT_PLANNED',
+    labels: [{ name: 'audit', color: 'FBCA04' }],
+    comments: [{ id: 'x', author: { login: 'guest' }, body: 'Не нужно' }],
+  })
+  writeFileSync(join(dir, 'list.json'), JSON.stringify([listed(7), listed(4)]))
+  writeFileSync(join(dir, 'gh'), '#!/bin/bash\necho "$*" > "$DIR/calls"\ncat "$DIR/list.json"\n')
+  const { status, stderr } = run('Collect the issues')
+  assert.equal(status, 0, stderr)
+  assert.match(file('calls'), /^issue list --state all --limit 500 --json /)
+  const fields = file('calls').trim().split(' ').at(-1).split(',')
+  for (const field of ['number', 'title', 'state', 'stateReason', 'body', 'comments'])
+    assert.ok(fields.includes(field), field)
+  assert.deepEqual(JSON.parse(file('audit/issues.json')), [
+    { ...listed(4), labels: ['audit'], comments: [{ author: 'guest', body: 'Не нужно' }] },
+  ])
+})
+
 test('new issues, comments and the summary are published', () => {
   const { run, file } = setup(
-    answer({ new_issues: [issue, issue], comments: [{ number: 4, body: 'Факт' }] }),
+    answer({
+      new_issues: [issue, issue],
+      comments: [4, 5, 99].map((number) => ({ number, body: 'Факт' })),
+    }),
   )
   for (const name of ['Analyse the reports', 'Publish the result']) {
     const { status, stderr } = run(name)
