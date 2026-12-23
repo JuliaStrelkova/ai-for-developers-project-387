@@ -53,9 +53,9 @@ run = "hk check --all --step golangci_lint --step oxfmt --step oxlint --step arb
 description = "Run tests"
 run = "go -C backend test ./..."
 
-[tasks."test:review"]
-description = "Run the tests of the review workflow"
-run = "node --test .github/claude/review.test.mjs"
+[tasks."test:workflows"]
+description = "Run the tests of the review and triage workflows"
+run = "node --test .github/claude/*.test.mjs"
 
 [tasks."test:e2e"]
 description = "Run Playwright e2e tests against a production build"

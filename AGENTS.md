@@ -27,6 +27,7 @@ api/main.tsp ─tsp─> api/openapi.yaml ─ogen──> backend/internal/api/oas
 - `backend/`: Go, `net/http` без фреймворка. Логика в `internal/server`: реализует сгенерённый `api.Handler`. `cmd/server` запускает сервер (порт из `PORT`, по умолчанию 8080).
 - `frontend/`: React + Vite + Mantine. В dev Vite проксирует `/api` на backend.
 - Прод: один контейнер из `Dockerfile`. Go-сервер раздаёт сборку фронта из `STATIC_DIR` (в dev не задан). Версии инструментов в `Dockerfile` держи равными `mise.toml`.
+- Автотриаж: `.github/workflows/triage.yml` разбирает новые issue. Готовый тикет создавай сразу с меткой (`gh issue create --label ready-for-agent`): метку, добавленную позже, автотриаж не увидит.
 - Авторевью: `.github/workflows/review.yml` проверяет каждый PR по `REVIEW.md` и связанному issue, до 5 запусков на PR. Критерии берутся из `main`: правка `REVIEW.md` действует после мержа.
 - Деплой: сервис `call-booking` на Render собирается из ветки `main` первого проекта (`ai-for-developers-project-386`), пуш в этот репозиторий его не обновляет. Управление через MCP `render` (`.mcp.json`). Каждый деплой стирает данные: они в памяти.
 - Агент в GitHub: комментарий `/claude <задача>` запускает `.github/workflows/claude.yml`. Описание и ограничения: README, «Агент в GitHub». Команды, разрешённые агенту: `.github/claude/settings.json`; новую команду для него добавляй туда.
