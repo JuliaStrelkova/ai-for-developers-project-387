@@ -19,6 +19,10 @@ local all = (lint) {
     glob = List("backend/**")
     check = "mise run test"
   }
+  ["review"] {
+    glob = List(".github/**")
+    check = "mise run test:review"
+  }
   ["e2e"] {
     glob = List("frontend/**", "backend/**")
     depends = List("build")
