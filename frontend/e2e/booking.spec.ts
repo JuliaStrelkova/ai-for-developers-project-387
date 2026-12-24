@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 
 // Bookings of every event type share one calendar on the shared in-memory backend:
 // run these one by one so one test does not take the slot another is about to book.
@@ -258,6 +258,52 @@ test('владелец видит, что отменить не удалось',
   await confirm.click()
   await expect(dialog.getByText('Не удалось отменить встречу')).toBeVisible()
   await expect(row).toHaveCount(1)
+})
+
+// Confirms the dialog of a meeting that was cancelled elsewhere while the dialog was open.
+async function confirmStaleCancel(
+  page: Page,
+  request: APIRequestContext,
+  id: string,
+  row: Locator,
+) {
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  await expect(dialog).toBeVisible()
+
+  const bookings: { id: string; eventTypeId: string }[] = await (
+    await request.get('/api/bookings')
+  ).json()
+  const booking = bookings.find((b) => b.eventTypeId === id)!
+  expect((await request.delete(`/api/bookings/${booking.id}`)).status()).toBe(204)
+
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
+
+  await expect(dialog).toBeHidden()
+}
+
+const alreadyCancelled = (page: Page) =>
+  page.getByText('Бронирование не найдено: возможно, оно уже отменено')
+
+test('владелец узнаёт, что встречу уже отменили', async ({ page, request }) => {
+  const { id, row } = await openUpcomingWithBooking(page, request)
+
+  await confirmStaleCancel(page, request, id, row)
+
+  await expect(alreadyCancelled(page)).toBeVisible()
+  await expect(row).toHaveCount(0)
+})
+
+test('сообщение об отменённой встрече видно и при пустом списке', async ({ page, request }) => {
+  const { id, row } = await openUpcomingWithBooking(page, request)
+  await expect(row).toBeVisible()
+  // The calendar is shared with the other tests: only a stubbed list can come back empty.
+  await page.route('**/api/bookings', (route) => route.fulfill({ json: [] }))
+
+  await confirmStaleCancel(page, request, id, row)
+
+  await expect(page.getByText('Предстоящих встреч нет')).toBeVisible()
+  await expect(alreadyCancelled(page)).toBeVisible()
 })
 
 test('владелец видит запись гостя в предстоящих встречах', async ({ page, request }) => {

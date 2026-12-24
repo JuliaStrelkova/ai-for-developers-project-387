@@ -25,6 +25,13 @@ export default function AdminBookingsPage() {
   const owner = useGetOwner()
   const bookings = useListBookings()
   const [cancelling, setCancelling] = useState<Booking>()
+  // The server's answer to cancelling a meeting that was no longer there.
+  const [notFound, setNotFound] = useState<string>()
+
+  const openCancel = (b: Booking) => {
+    setNotFound(undefined)
+    setCancelling(b)
+  }
 
   if (owner.isPending || bookings.isPending) return <Loader />
   if (owner.data?.status !== 200 || bookings.data?.status !== 200) {
@@ -36,13 +43,24 @@ export default function AdminBookingsPage() {
 
   return (
     <>
+      {/* Above the list, not in it: it stays when no meetings are left. */}
+      {notFound && (
+        <Alert color="yellow" mb="sm">
+          {notFound}
+        </Alert>
+      )}
       {list.length === 0 ? (
         <Text c="dimmed">Предстоящих встреч нет. Они появятся, когда гости запишутся.</Text>
       ) : (
-        <BookingsTable list={list} timeZone={tz} onCancel={setCancelling} />
+        <BookingsTable list={list} timeZone={tz} onCancel={openCancel} />
       )}
       {/* Outside the list: it has to close itself after the last meeting is gone. */}
-      <CancelDialog booking={cancelling} timeZone={tz} onClose={() => setCancelling(undefined)} />
+      <CancelDialog
+        booking={cancelling}
+        timeZone={tz}
+        onNotFound={setNotFound}
+        onClose={() => setCancelling(undefined)}
+      />
     </>
   )
 }
@@ -113,26 +131,30 @@ function BookingsTable({
 function CancelDialog({
   booking,
   timeZone,
+  onNotFound,
   onClose,
 }: {
   booking?: Booking
   timeZone: string
+  onNotFound: (message: string) => void
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
+  // 404: someone has cancelled it already. Either way the list on screen is out of date.
+  const isGone = (status: number) => status === 204 || status === 404
   const cancel = useCancelBooking({
     mutation: {
       // A network error has to reach the owner: by default an offline browser holds the request back.
       networkMode: 'always',
       // Returned, so the button stays loading until the list no longer has the meeting.
       onSuccess: (res) =>
-        res.status === 204
+        isGone(res.status)
           ? queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() })
           : undefined,
     },
   })
   // The fetch client does not throw on an error status.
-  const failed = cancel.isError || (cancel.data !== undefined && cancel.data.status !== 204)
+  const failed = cancel.isError || (cancel.data !== undefined && !isGone(cancel.data.status))
 
   const close = () => {
     cancel.reset()
@@ -143,7 +165,8 @@ function CancelDialog({
       { id },
       {
         onSuccess: (res) => {
-          if (res.status === 204) close()
+          if (res.status === 404) onNotFound(res.data.message)
+          if (isGone(res.status)) close()
         },
       },
     )
