@@ -23,7 +23,17 @@ jobs:
       - run: mise run setup
       - name: System deps for Playwright Chromium
         run: pnpm --dir frontend exec playwright install-deps chromium
-      - run: mise run check
+      - name: Run every check
+        env:
+          # A failed step must not stop the e2e tests: the report is kept for red runs too.
+          HK_FAIL_FAST: '0'
+        run: mise run check
+      - name: Save the browser report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-${{ github.sha }}
+          path: frontend/playwright-report
       - name: Conventional Commits in this push
         shell: bash
         env:

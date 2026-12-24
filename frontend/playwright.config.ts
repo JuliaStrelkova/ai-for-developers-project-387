@@ -6,10 +6,12 @@ const apiPort = 8081
 export default defineConfig({
   testDir: './e2e',
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://localhost:${port}`,
-    trace: 'retain-on-failure',
+    // CI keeps the evidence of passed tests too: a person checks it against the SHA before the merge.
+    screenshot: process.env.CI ? 'on' : 'off',
+    trace: process.env.CI ? 'on' : 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
