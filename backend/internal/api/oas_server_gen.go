@@ -8,6 +8,14 @@ import (
 
 // Handler handles operations described by OpenAPI v3 specification.
 type Handler interface {
+	// CancelBooking implements cancelBooking operation.
+	//
+	// Отменить бронирование: оно удаляется без следа, его
+	// время снова свободно. 404, если такого бронирования нет
+	// или оно уже отменено.
+	//
+	// DELETE /api/bookings/{id}
+	CancelBooking(ctx context.Context, params CancelBookingParams) (CancelBookingRes, error)
 	// CreateBooking implements createBooking operation.
 	//
 	// Забронировать слот. 400, если старт не является слотом

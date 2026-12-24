@@ -64,6 +64,29 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/BookingRequest'
+  /api/bookings/{id}:
+    delete:
+      operationId: cancelBooking
+      description: |-
+        Отменить бронирование: оно удаляется без следа, его время снова свободно.
+        404, если такого бронирования нет или оно уже отменено.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      tags:
+        - bookings
   /api/event-types:
     get:
       operationId: listEventTypes

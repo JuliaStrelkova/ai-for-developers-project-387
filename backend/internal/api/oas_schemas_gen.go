@@ -176,6 +176,11 @@ func (s *BookingRequest) SetComment(val OptString) {
 	s.Comment = val
 }
 
+// CancelBookingNoContent is response for CancelBooking operation.
+type CancelBookingNoContent struct{}
+
+func (*CancelBookingNoContent) cancelBookingRes() {}
+
 type CreateBookingBadRequest Error
 
 func (*CreateBookingBadRequest) createBookingRes() {}
@@ -213,8 +218,9 @@ func (s *Error) SetMessage(val string) {
 	s.Message = val
 }
 
-func (*Error) getEventTypeRes() {}
-func (*Error) listSlotsRes()    {}
+func (*Error) cancelBookingRes() {}
+func (*Error) getEventTypeRes()  {}
+func (*Error) listSlotsRes()     {}
 
 // Тип события: шаблон встречи, на который гость
 // бронирует слот.

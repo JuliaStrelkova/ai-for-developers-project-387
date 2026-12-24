@@ -13,6 +13,17 @@ type UnimplementedHandler struct{}
 
 var _ Handler = UnimplementedHandler{}
 
+// CancelBooking implements cancelBooking operation.
+//
+// Отменить бронирование: оно удаляется без следа, его
+// время снова свободно. 404, если такого бронирования нет
+// или оно уже отменено.
+//
+// DELETE /api/bookings/{id}
+func (UnimplementedHandler) CancelBooking(ctx context.Context, params CancelBookingParams) (r CancelBookingRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // CreateBooking implements createBooking operation.
 //
 // Забронировать слот. 400, если старт не является слотом

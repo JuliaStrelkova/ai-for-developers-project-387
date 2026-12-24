@@ -154,6 +154,14 @@ func (h *handler) ListBookings(context.Context) ([]api.Booking, error) {
 	return res, nil
 }
 
+// CancelBooking removes a booking, which frees its time.
+func (h *handler) CancelBooking(_ context.Context, p api.CancelBookingParams) (api.CancelBookingRes, error) {
+	if !h.store.DeleteBooking(p.ID) {
+		return &api.Error{Message: "Бронирование не найдено: возможно, оно уже отменено"}, nil
+	}
+	return &api.CancelBookingNoContent{}, nil
+}
+
 func toAPIBooking(b calendar.Booking) *api.Booking {
 	res := &api.Booking{
 		ID:             b.ID,

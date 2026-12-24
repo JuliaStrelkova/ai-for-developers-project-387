@@ -95,6 +95,16 @@ func (s *Store) AddBooking(b Booking) error {
 	return nil
 }
 
+// DeleteBooking removes the booking with the given ID and reports whether it was stored.
+// It takes the same lock as AddBooking, so of concurrent deletions of one booking exactly one succeeds.
+func (s *Store) DeleteBooking(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.bookings)
+	s.bookings = slices.DeleteFunc(s.bookings, func(b Booking) bool { return b.ID == id })
+	return len(s.bookings) < n
+}
+
 // Busy returns the intervals of all bookings.
 func (s *Store) Busy() []Interval {
 	s.mu.Lock()

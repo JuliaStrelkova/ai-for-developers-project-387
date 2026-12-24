@@ -180,3 +180,14 @@ op createBooking(@body body: BookingRequest): {
   @statusCode _: 201;
   @body body: Booking;
 } | BadRequestResponse | NotFoundResponse | ConflictResponse;
+
+/**
+ * Отменить бронирование: оно удаляется без следа, его время снова свободно.
+ * 404, если такого бронирования нет или оно уже отменено.
+ */
+@tag("bookings")
+@route("/api/bookings/{id}")
+@delete
+op cancelBooking(@path id: string): {
+  @statusCode _: 204;
+} | NotFoundResponse;
