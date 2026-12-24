@@ -395,7 +395,23 @@ test('владелец видит запись гостя в предстоящ�
   await expect(row).toContainText('Обсудим проект')
 })
 
-// Last in the file: in serial mode the tests after a failed one do not run.
+test('закрывающийся диалог не отменяет встречу', async ({ page, request }) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  const deletes: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'DELETE') deletes.push(r.url())
+  })
+
+  await dialog.getByRole('button', { name: 'Не отменять' }).click()
+  // Not a click(): it would wait for the dialog to stop moving, and by then it is gone.
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).dispatchEvent('click')
+
+  await expect(dialog).toBeHidden()
+  expect(deletes).toEqual([])
+})
+
 test('данные встречи остаются в диалоге, пока он не исчезнет', async ({ page, request }) => {
   const { title, time, row } = await openUpcomingWithBooking(page, request)
   const day = (await row.getByRole('cell').first().textContent())!

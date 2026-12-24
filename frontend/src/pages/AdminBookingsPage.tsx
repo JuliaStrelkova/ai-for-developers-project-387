@@ -26,13 +26,16 @@ import { dayKey, formatDay, formatTime, formatZone } from '../ownerTime'
 export default function AdminBookingsPage() {
   const owner = useGetOwner()
   const bookings = useListBookings()
+  // The meeting outlives the open state: the dialog still shows it while the closing animation runs.
   const [cancelling, setCancelling] = useState<Booking>()
+  const [cancelOpened, setCancelOpened] = useState(false)
   // The server's answer to cancelling a meeting that was no longer there.
   const [notFoundMessage, setNotFoundMessage] = useState<string>()
 
   const openCancel = (b: Booking) => {
     setNotFoundMessage(undefined)
     setCancelling(b)
+    setCancelOpened(true)
   }
 
   if (owner.isPending || bookings.isPending) return <Loader />
@@ -65,10 +68,11 @@ export default function AdminBookingsPage() {
       )}
       {/* Outside the list: it has to close itself after the last meeting is gone. */}
       <CancelDialog
+        opened={cancelOpened}
         booking={cancelling}
         timeZone={tz}
         onNotFound={setNotFoundMessage}
-        onClose={() => setCancelling(undefined)}
+        onClose={() => setCancelOpened(false)}
       />
     </>
   )
@@ -156,11 +160,13 @@ function outcomeOf(res: cancelBookingResponse) {
 }
 
 function CancelDialog({
+  opened,
   booking,
   timeZone,
   onNotFound,
   onClose,
 }: {
+  opened: boolean
   booking?: Booking
   timeZone: string
   onNotFound: (message: string) => void
@@ -199,7 +205,7 @@ function CancelDialog({
 
   return (
     <Modal
-      opened={booking !== undefined}
+      opened={opened}
       // Not while the request is on its way: its outcome would be lost.
       onClose={() => {
         if (!cancel.isPending) close()
@@ -224,7 +230,10 @@ function CancelDialog({
             <Button
               color="red"
               loading={cancel.isPending}
-              onClick={() => cancel.mutate({ id: booking.id })}
+              onClick={() => {
+                // The buttons stay while the dialog closes: a click there must not cancel.
+                if (opened) cancel.mutate({ id: booking.id })
+              }}
             >
               Отменить встречу
             </Button>
