@@ -31,8 +31,14 @@ export default function AdminBookingsPage() {
   const [cancelOpened, setCancelOpened] = useState(false)
   // The server's answer to cancelling a meeting that was no longer there.
   const [notFoundMessage, setNotFoundMessage] = useState<string>()
+  const cancel = useCancelMeeting({
+    onNotFound: setNotFoundMessage,
+    onDone: () => setCancelOpened(false),
+  })
 
   const openCancel = (b: Booking) => {
+    // On opening, not on closing: a failure stays on screen until the dialog is gone.
+    cancel.reset()
     setNotFoundMessage(undefined)
     setCancelling(b)
     setCancelOpened(true)
@@ -71,7 +77,7 @@ export default function AdminBookingsPage() {
         opened={cancelOpened}
         booking={cancelling}
         timeZone={tz}
-        onNotFound={setNotFoundMessage}
+        cancel={cancel}
         onClose={() => setCancelOpened(false)}
       />
     </>
@@ -159,21 +165,15 @@ function outcomeOf(res: cancelBookingResponse) {
   return { kind: 'failed' } as const
 }
 
-function CancelDialog({
-  opened,
-  booking,
-  timeZone,
+function useCancelMeeting({
   onNotFound,
-  onClose,
+  onDone,
 }: {
-  opened: boolean
-  booking?: Booking
-  timeZone: string
   onNotFound: (message: string) => void
-  onClose: () => void
+  onDone: () => void
 }) {
   const queryClient = useQueryClient()
-  const cancel = useCancelBooking({
+  return useCancelBooking({
     mutation: {
       // A network error has to reach the owner: by default an offline browser holds the request back.
       networkMode: 'always',
@@ -191,16 +191,26 @@ function CancelDialog({
         void queryClient.invalidateQueries({ queryKey })
 
         if (outcome.kind === 'alreadyGone') onNotFound(outcome.message)
-        onClose()
+        onDone()
       },
     },
   })
-  const failed = cancel.isError || (cancel.data && outcomeOf(cancel.data).kind === 'failed')
+}
 
-  const close = () => {
-    cancel.reset()
-    onClose()
-  }
+function CancelDialog({
+  opened,
+  booking,
+  timeZone,
+  cancel,
+  onClose,
+}: {
+  opened: boolean
+  booking?: Booking
+  timeZone: string
+  cancel: ReturnType<typeof useCancelMeeting>
+  onClose: () => void
+}) {
+  const failed = cancel.isError || (cancel.data && outcomeOf(cancel.data).kind === 'failed')
   const time = booking && meetingTime(booking, timeZone)
 
   return (
@@ -208,7 +218,7 @@ function CancelDialog({
       opened={opened}
       // Not while the request is on its way: its outcome would be lost.
       onClose={() => {
-        if (!cancel.isPending) close()
+        if (!cancel.isPending) onClose()
       }}
       title="Отменить встречу?"
       closeButtonProps={{ 'aria-label': 'Закрыть', disabled: cancel.isPending }}
@@ -224,7 +234,7 @@ function CancelDialog({
           </div>
           {failed && <Alert color="red">Не удалось отменить встречу. Попробуйте ещё раз.</Alert>}
           <Group justify="flex-end">
-            <Button variant="default" onClick={close} disabled={cancel.isPending} data-autofocus>
+            <Button variant="default" onClick={onClose} disabled={cancel.isPending} data-autofocus>
               Не отменять
             </Button>
             <Button
