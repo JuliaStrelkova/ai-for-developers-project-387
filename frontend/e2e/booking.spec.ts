@@ -196,12 +196,15 @@ test('владелец отменяет встречу, и гость снова
   const day = (await row.getByRole('cell').first().textContent())!
   const open = row.getByRole('button', { name: /^Отменить/ })
   await expect(open).toHaveAccessibleName(`Отменить встречу: Иван Петров, ${day}, ${time}`)
+  // Read before the dialog is open: it covers the list and names the zone itself.
+  const zone = (await page.getByText(/^Время указано по часовому поясу/).textContent())!
 
   await open.press('Enter')
   const dialog = cancelDialog(page)
   await expect(dialog).toContainText(title)
   await expect(dialog).toContainText(day)
   await expect(dialog).toContainText(`${time} – `)
+  await expect(dialog).toContainText(zone)
   await expect(dialog).toContainText('Иван Петров')
   await expect(dialog).toContainText('ivan@example.com')
   await dialog.getByRole('button', { name: 'Отменить встречу' }).press('Enter')
@@ -296,6 +299,38 @@ test('отменённая встреча пропадает, даже если 
   await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
 
   await expect(dialog).toBeHidden()
+  await expect(row).toHaveCount(0)
+})
+
+test('старый ответ перезагрузки не возвращает отменённую встречу', async ({ page, request }) => {
+  const { title, row } = await openUpcomingWithBooking(page, request)
+  await expect(row).toBeVisible()
+
+  // The first reload reads the list now and answers only after the cancellation. The later ones
+  // get no answer: a fresh list must not hide what the stale one did.
+  let reloads = 0
+  let staleList = ''
+  let answerStale = async () => {}
+  await page.route('**/api/bookings', async (route) => {
+    if (++reloads > 1) return
+    const response = await route.fetch()
+    answerStale = () => route.fulfill({ response })
+    staleList = await response.text()
+  })
+  // Coming back to the tab shows the cached list and reloads it.
+  await page.getByRole('tab', { name: 'Типы событий' }).click()
+  await page.getByRole('tab', { name: 'Предстоящие встречи' }).click()
+  await expect.poll(() => staleList).toContain(title)
+
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(row).toHaveCount(0)
+
+  await answerStale()
+  // There is nothing to wait for when nothing changes: give the page time to show the answer.
+  await page.waitForTimeout(500)
   await expect(row).toHaveCount(0)
 })
 

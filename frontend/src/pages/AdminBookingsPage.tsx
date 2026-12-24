@@ -94,6 +94,15 @@ function meetingTime(b: Booking, timeZone: string) {
   }
 }
 
+// Stands next to every time on the page: the open dialog covers the one above the list.
+function ZoneNote({ timeZone }: { timeZone: string }) {
+  return (
+    <Text size="sm" c="dimmed">
+      Время указано по часовому поясу {formatZone(timeZone)}
+    </Text>
+  )
+}
+
 function BookingsTable({
   list,
   timeZone,
@@ -105,10 +114,8 @@ function BookingsTable({
 }) {
   return (
     <>
-      <Text size="sm" c="dimmed" mb="sm">
-        Время указано по часовому поясу {formatZone(timeZone)}
-      </Text>
-      <Table verticalSpacing="sm">
+      <ZoneNote timeZone={timeZone} />
+      <Table mt="sm" verticalSpacing="sm">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Дата</Table.Th>
@@ -177,17 +184,16 @@ function useCancelMeeting({
     mutation: {
       // A network error has to reach the owner: by default an offline browser holds the request back.
       networkMode: 'always',
-      onSuccess: async (res, { id }) => {
+      onSuccess: (res, { id }) => {
         const outcome = outcomeOf(res)
         if (outcome.kind === 'failed') return
 
         const queryKey = getListBookingsQueryKey()
-        // A reload already on its way would undo the removal when it is cancelled or answers.
-        await queryClient.cancelQueries({ queryKey })
         queryClient.setQueryData<listBookingsResponse>(queryKey, (old) =>
           old?.status === 200 ? { ...old, data: old.data.filter((b) => b.id !== id) } : old,
         )
-        // Not awaited: the outcome is known, whatever happens to the reload.
+        // Also drops a reload already on its way: its old answer would bring the meeting back.
+        // Not awaited: the outcome is known, whatever happens to the new reload.
         void queryClient.invalidateQueries({ queryKey })
 
         if (outcome.kind === 'alreadyGone') onNotFound(outcome.message)
@@ -229,6 +235,7 @@ function CancelDialog({
             <Text fw={600}>{booking.eventTypeTitle}</Text>
             <Text>{time.day}</Text>
             <Text>{time.range}</Text>
+            <ZoneNote timeZone={timeZone} />
             <Text mt="xs">{booking.guestName}</Text>
             <Text c="dimmed">{booking.guestEmail}</Text>
           </div>
