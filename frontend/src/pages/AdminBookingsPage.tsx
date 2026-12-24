@@ -13,7 +13,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import {
+  type cancelBookingResponse,
   getListBookingsQueryKey,
+  type listBookingsResponse,
   useCancelBooking,
   useListBookings,
 } from '../api/generated/bookings/bookings'
@@ -26,16 +28,28 @@ export default function AdminBookingsPage() {
   const bookings = useListBookings()
   const [cancelling, setCancelling] = useState<Booking>()
   // The server's answer to cancelling a meeting that was no longer there.
-  const [notFound, setNotFound] = useState<string>()
+  const [notFoundMessage, setNotFoundMessage] = useState<string>()
 
   const openCancel = (b: Booking) => {
-    setNotFound(undefined)
+    setNotFoundMessage(undefined)
     setCancelling(b)
   }
 
   if (owner.isPending || bookings.isPending) return <Loader />
+
+  // Above the list, not in it: it stays when no meetings are left or they fail to reload.
+  const notFoundAlert = notFoundMessage && (
+    <Alert color="yellow" mb="sm">
+      {notFoundMessage}
+    </Alert>
+  )
   if (owner.data?.status !== 200 || bookings.data?.status !== 200) {
-    return <Text c="red">Не удалось загрузить встречи. Обновите страницу.</Text>
+    return (
+      <>
+        {notFoundAlert}
+        <Text c="red">Не удалось загрузить встречи. Обновите страницу.</Text>
+      </>
+    )
   }
 
   const tz = owner.data.data.timezone
@@ -43,12 +57,7 @@ export default function AdminBookingsPage() {
 
   return (
     <>
-      {/* Above the list, not in it: it stays when no meetings are left. */}
-      {notFound && (
-        <Alert color="yellow" mb="sm">
-          {notFound}
-        </Alert>
-      )}
+      {notFoundAlert}
       {list.length === 0 ? (
         <Text c="dimmed">Предстоящих встреч нет. Они появятся, когда гости запишутся.</Text>
       ) : (
@@ -58,11 +67,21 @@ export default function AdminBookingsPage() {
       <CancelDialog
         booking={cancelling}
         timeZone={tz}
-        onNotFound={setNotFound}
+        onNotFound={setNotFoundMessage}
         onClose={() => setCancelling(undefined)}
       />
     </>
   )
+}
+
+// A meeting's day and hours as the owner reads them.
+function meetingTime(b: Booking, timeZone: string) {
+  const start = formatTime(b.start, timeZone)
+  return {
+    day: formatDay(dayKey(b.start, timeZone)),
+    start,
+    range: `${start} – ${formatTime(b.end, timeZone)}`,
+  }
 }
 
 function BookingsTable({
@@ -93,39 +112,47 @@ function BookingsTable({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {list.map((b) => (
-            <Table.Tr key={b.id}>
-              <Table.Td>{formatDay(dayKey(b.start, timeZone))}</Table.Td>
-              <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                {formatTime(b.start, timeZone)} – {formatTime(b.end, timeZone)}
-              </Table.Td>
-              <Table.Td>{b.eventTypeTitle}</Table.Td>
-              <Table.Td>
-                <Text size="sm">{b.guestName}</Text>
-                <Text size="sm" c="dimmed">
-                  {b.guestEmail}
-                </Text>
-              </Table.Td>
-              <Table.Td>
-                <Text size="sm">{b.comment}</Text>
-              </Table.Td>
-              <Table.Td>
-                <Button
-                  variant="subtle"
-                  color="red"
-                  size="compact-sm"
-                  aria-label={`Отменить встречу: ${b.guestName}, ${formatDay(dayKey(b.start, timeZone))}, ${formatTime(b.start, timeZone)}`}
-                  onClick={() => onCancel(b)}
-                >
-                  Отменить
-                </Button>
-              </Table.Td>
-            </Table.Tr>
-          ))}
+          {list.map((b) => {
+            const time = meetingTime(b, timeZone)
+            return (
+              <Table.Tr key={b.id}>
+                <Table.Td>{time.day}</Table.Td>
+                <Table.Td style={{ whiteSpace: 'nowrap' }}>{time.range}</Table.Td>
+                <Table.Td>{b.eventTypeTitle}</Table.Td>
+                <Table.Td>
+                  <Text size="sm">{b.guestName}</Text>
+                  <Text size="sm" c="dimmed">
+                    {b.guestEmail}
+                  </Text>
+                </Table.Td>
+                <Table.Td>
+                  <Text size="sm">{b.comment}</Text>
+                </Table.Td>
+                <Table.Td>
+                  <Button
+                    variant="subtle"
+                    color="red"
+                    size="compact-sm"
+                    aria-label={`Отменить встречу: ${b.guestName}, ${time.day}, ${time.start}`}
+                    onClick={() => onCancel(b)}
+                  >
+                    Отменить
+                  </Button>
+                </Table.Td>
+              </Table.Tr>
+            )
+          })}
         </Table.Tbody>
       </Table>
     </>
   )
+}
+
+// The fetch client does not throw on an error status: this is where the status is read.
+function outcomeOf(res: cancelBookingResponse) {
+  if (res.status === 204) return { kind: 'cancelled' } as const
+  if (res.status === 404) return { kind: 'alreadyGone', message: res.data.message } as const
+  return { kind: 'failed' } as const
 }
 
 function CancelDialog({
@@ -140,36 +167,35 @@ function CancelDialog({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  // 404: someone has cancelled it already. Either way the list on screen is out of date.
-  const isGone = (status: number) => status === 204 || status === 404
   const cancel = useCancelBooking({
     mutation: {
       // A network error has to reach the owner: by default an offline browser holds the request back.
       networkMode: 'always',
-      // Returned, so the button stays loading until the list no longer has the meeting.
-      onSuccess: (res) =>
-        isGone(res.status)
-          ? queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() })
-          : undefined,
+      onSuccess: async (res, { id }) => {
+        const outcome = outcomeOf(res)
+        if (outcome.kind === 'failed') return
+
+        const queryKey = getListBookingsQueryKey()
+        // A reload already on its way would undo the removal when it is cancelled or answers.
+        await queryClient.cancelQueries({ queryKey })
+        queryClient.setQueryData<listBookingsResponse>(queryKey, (old) =>
+          old?.status === 200 ? { ...old, data: old.data.filter((b) => b.id !== id) } : old,
+        )
+        // Not awaited: the outcome is known, whatever happens to the reload.
+        void queryClient.invalidateQueries({ queryKey })
+
+        if (outcome.kind === 'alreadyGone') onNotFound(outcome.message)
+        onClose()
+      },
     },
   })
-  // The fetch client does not throw on an error status.
-  const failed = cancel.isError || (cancel.data !== undefined && !isGone(cancel.data.status))
+  const failed = cancel.isError || (cancel.data && outcomeOf(cancel.data).kind === 'failed')
 
   const close = () => {
     cancel.reset()
     onClose()
   }
-  const confirm = (id: string) =>
-    cancel.mutate(
-      { id },
-      {
-        onSuccess: (res) => {
-          if (res.status === 404) onNotFound(res.data.message)
-          if (isGone(res.status)) close()
-        },
-      },
-    )
+  const time = booking && meetingTime(booking, timeZone)
 
   return (
     <Modal
@@ -181,24 +207,25 @@ function CancelDialog({
       title="Отменить встречу?"
       closeButtonProps={{ 'aria-label': 'Закрыть', disabled: cancel.isPending }}
     >
-      {booking && (
+      {booking && time && (
         <Stack>
           <div>
             <Text fw={600}>{booking.eventTypeTitle}</Text>
-            <Text>{formatDay(dayKey(booking.start, timeZone))}</Text>
-            <Text>
-              {formatTime(booking.start, timeZone)} – {formatTime(booking.end, timeZone)}
-            </Text>
+            <Text>{time.day}</Text>
+            <Text>{time.range}</Text>
             <Text mt="xs">{booking.guestName}</Text>
             <Text c="dimmed">{booking.guestEmail}</Text>
           </div>
-          <Text size="sm">Гостю сервис ничего не сообщит: предупредите его сами.</Text>
           {failed && <Alert color="red">Не удалось отменить встречу. Попробуйте ещё раз.</Alert>}
           <Group justify="flex-end">
             <Button variant="default" onClick={close} disabled={cancel.isPending} data-autofocus>
               Не отменять
             </Button>
-            <Button color="red" loading={cancel.isPending} onClick={() => confirm(booking.id)}>
+            <Button
+              color="red"
+              loading={cancel.isPending}
+              onClick={() => cancel.mutate({ id: booking.id })}
+            >
               Отменить встречу
             </Button>
           </Group>

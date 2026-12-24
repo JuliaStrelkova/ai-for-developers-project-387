@@ -21,6 +21,12 @@ async function firstSlot(request: APIRequestContext, id: string) {
   return slots[0]
 }
 
+async function bookingOf(request: APIRequestContext, eventTypeId: string) {
+  const res = await request.get('/api/bookings')
+  const bookings: { id: string; eventTypeId: string; createdAt: string }[] = await res.json()
+  return bookings.find((b) => b.eventTypeId === eventTypeId)!
+}
+
 const slotButtons = (page: Page) => page.getByRole('button', { name: /^\d{2}:\d{2}$/ })
 
 async function fillGuest(page: Page) {
@@ -76,10 +82,7 @@ test('гость скачивает встречу файлом календар
   // The event type has no description, so the file has no empty one.
   expect(file.text).not.toContain('DESCRIPTION')
 
-  const bookings: { id: string; eventTypeId: string; createdAt: string }[] = await (
-    await request.get('/api/bookings')
-  ).json()
-  const booking = bookings.find((b) => b.eventTypeId === id)!
+  const booking = await bookingOf(request, id)
   expect(property(file.text, 'UID')).toBe(booking.id)
   // iCalendar has no fractions of a second.
   expect(instant(property(file.text, 'DTSTAMP'))).toBe(
@@ -190,10 +193,14 @@ const cancelDialog = (page: Page) => page.getByRole('dialog', { name: 'Отме�
 test('владелец отменяет встречу, и гость снова видит это время', async ({ page, request }) => {
   const { id, title, time, row } = await openUpcomingWithBooking(page, request)
 
-  await row.getByRole('button', { name: /^Отменить/ }).press('Enter')
+  const day = (await row.getByRole('cell').first().textContent())!
+  const open = row.getByRole('button', { name: /^Отменить/ })
+  await expect(open).toHaveAccessibleName(`Отменить встречу: Иван Петров, ${day}, ${time}`)
+
+  await open.press('Enter')
   const dialog = cancelDialog(page)
   await expect(dialog).toContainText(title)
-  await expect(dialog).toContainText(/\d+ [а-я]+/)
+  await expect(dialog).toContainText(day)
   await expect(dialog).toContainText(`${time} – `)
   await expect(dialog).toContainText('Иван Петров')
   await expect(dialog).toContainText('ivan@example.com')
@@ -243,6 +250,9 @@ test('владелец видит, что отменить не удалось',
   // While the request is on its way there is nothing to press twice.
   await expect(confirm).toHaveAttribute('data-loading', 'true')
   await expect(confirm).toBeDisabled()
+  // Nor can the dialog be dismissed: a failure would go unseen.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
   fail()
 
   await expect(dialog.getByText('Не удалось отменить встречу')).toBeVisible()
@@ -260,6 +270,35 @@ test('владелец видит, что отменить не удалось',
   await expect(row).toHaveCount(1)
 })
 
+test('без сети владелец видит, что отменить не удалось', async ({ page, request }) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  await expect(dialog).toBeVisible()
+  await page.context().setOffline(true)
+
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
+
+  await expect(dialog.getByText('Не удалось отменить встречу')).toBeVisible()
+  await expect(row).toHaveCount(1)
+})
+
+test('отменённая встреча пропадает, даже если список не перезагрузился', async ({
+  page,
+  request,
+}) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  await expect(dialog).toBeVisible()
+  await page.route('**/api/bookings', (route) => route.abort())
+
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(row).toHaveCount(0)
+})
+
 // Confirms the dialog of a meeting that was cancelled elsewhere while the dialog was open.
 async function confirmStaleCancel(
   page: Page,
@@ -271,10 +310,7 @@ async function confirmStaleCancel(
   const dialog = cancelDialog(page)
   await expect(dialog).toBeVisible()
 
-  const bookings: { id: string; eventTypeId: string }[] = await (
-    await request.get('/api/bookings')
-  ).json()
-  const booking = bookings.find((b) => b.eventTypeId === id)!
+  const booking = await bookingOf(request, id)
   expect((await request.delete(`/api/bookings/${booking.id}`)).status()).toBe(204)
 
   await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
@@ -303,6 +339,37 @@ test('сообщение об отменённой встрече видно и 
   await confirmStaleCancel(page, request, id, row)
 
   await expect(page.getByText('Предстоящих встреч нет')).toBeVisible()
+  await expect(alreadyCancelled(page)).toBeVisible()
+})
+
+test('предупреждение об отменённой встрече исчезает при следующей отмене', async ({
+  page,
+  request,
+}) => {
+  const other = await openUpcomingWithBooking(page, request)
+  const { id, row } = await openUpcomingWithBooking(page, request)
+  await confirmStaleCancel(page, request, id, row)
+  await expect(alreadyCancelled(page)).toBeVisible()
+
+  await other.row.getByRole('button', { name: /^Отменить/ }).click()
+
+  await expect(cancelDialog(page)).toBeVisible()
+  await expect(alreadyCancelled(page)).toHaveCount(0)
+})
+
+test('сообщение об отменённой встрече не теряется, если список вернул ошибку', async ({
+  page,
+  request,
+}) => {
+  const { id, row } = await openUpcomingWithBooking(page, request)
+  await expect(row).toBeVisible()
+  await page.route('**/api/bookings', (route) =>
+    route.fulfill({ status: 500, json: { message: 'Внутренняя ошибка сервера' } }),
+  )
+
+  await confirmStaleCancel(page, request, id, row)
+
+  await expect(page.getByText('Не удалось загрузить встречи')).toBeVisible()
   await expect(alreadyCancelled(page)).toBeVisible()
 })
 
