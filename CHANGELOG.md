@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/JuliaStrelkova/ai-for-developers-project-387/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* cache hashed frontend assets ([#5](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/5)) ([90a2f27](https://github.com/JuliaStrelkova/ai-for-developers-project-387/commit/90a2f27d27a683646d479b0452a2a436e7114b4e)), refs [#4](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/4)
+* let the guest add the booking to their calendar ([#8](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/8)) ([fd70e48](https://github.com/JuliaStrelkova/ai-for-developers-project-387/commit/fd70e488077cd4398779c85a2adf01ef9850caa4)), refs [#7](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/7)
+* отмена встречи в админке освобождает время ([#35](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/35)) ([05b1026](https://github.com/JuliaStrelkova/ai-for-developers-project-387/commit/05b10268753cbabce2dce78856122ccbcfe31805))
+
+
+### Bug Fixes
+
+* часовой пояс владельца виден в диалоге отмены ([#37](https://github.com/JuliaStrelkova/ai-for-developers-project-387/issues/37)) ([07cf56b](https://github.com/JuliaStrelkova/ai-for-developers-project-387/commit/07cf56b7080099ee1dfdafd93e4e9d992b0a1c03))
+
 ## [1.1.0](https://github.com/JuliaStrelkova/ai-for-developers-project-386/compare/v1.0.0...v1.1.0) (2026-12-21)
 
 
