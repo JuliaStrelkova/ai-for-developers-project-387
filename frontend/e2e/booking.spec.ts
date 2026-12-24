@@ -412,6 +412,20 @@ test('закрывающийся диалог не отменяет встреч
   expect(deletes).toEqual([])
 })
 
+// The closing animation is too short to poll for: from now on, note every change that leaves
+// the dialog on the page without one of the texts.
+async function noteDialogWithout(dialog: Locator, texts: string[]) {
+  await dialog.evaluate((node, texts) => {
+    // Through the node: the e2e code is type-checked without the DOM globals.
+    const { body, defaultView } = node.ownerDocument
+    new defaultView!.MutationObserver(() => {
+      if (node.isConnected && !texts.every((text) => node.textContent?.includes(text))) {
+        body.dataset.dialogWithoutText = node.textContent ?? ''
+      }
+    }).observe(body, { childList: true, subtree: true, characterData: true })
+  }, texts)
+}
+
 test('данные встречи остаются в диалоге, пока он не исчезнет', async ({ page, request }) => {
   const { title, time, row } = await openUpcomingWithBooking(page, request)
   const day = (await row.getByRole('cell').first().textContent())!
@@ -420,19 +434,43 @@ test('данные встречи остаются в диалоге, пока �
   const dialog = cancelDialog(page)
   for (const text of meeting) await expect(dialog).toContainText(text)
 
-  // The closing animation is too short to poll for: note every change that leaves the dialog
-  // on the page without the meeting.
-  await dialog.evaluate((node, meeting) => {
-    // Through the node: the e2e code is type-checked without the DOM globals.
-    const { body, defaultView } = node.ownerDocument
-    new defaultView!.MutationObserver(() => {
-      if (node.isConnected && !meeting.every((text) => node.textContent?.includes(text))) {
-        body.dataset.dialogWithoutMeeting = node.textContent ?? ''
-      }
-    }).observe(body, { childList: true, subtree: true, characterData: true })
-  }, meeting)
+  await noteDialogWithout(dialog, meeting)
   await dialog.getByRole('button', { name: 'Не отменять' }).click()
 
   await expect(dialog).toBeHidden()
-  await expect(page.locator('body')).not.toHaveAttribute('data-dialog-without-meeting')
+  await expect(page.locator('body')).not.toHaveAttribute('data-dialog-without-text')
+})
+
+test('ошибка отмены остаётся в закрывающемся диалоге и не переходит в следующий', async ({
+  page,
+  request,
+}) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  await page.route('**/api/bookings/*', (route) =>
+    route.fulfill({ status: 500, json: { message: 'Внутренняя ошибка сервера' } }),
+  )
+  const open = row.getByRole('button', { name: /^Отменить/ })
+  await open.click()
+  const dialog = cancelDialog(page)
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).click()
+  const failure = 'Не удалось отменить встречу'
+  await expect(dialog).toContainText(failure)
+
+  await noteDialogWithout(dialog, [failure])
+  await dialog.getByRole('button', { name: 'Не отменять' }).click()
+
+  await expect(dialog).toBeHidden()
+  const body = page.locator('body')
+  await expect(body).not.toHaveAttribute('data-dialog-without-text')
+
+  // Not even for a moment while the next dialog opens.
+  await body.evaluate((node, failure) => {
+    new node.ownerDocument.defaultView!.MutationObserver(() => {
+      if (node.textContent?.includes(failure)) node.dataset.staleFailure = 'true'
+    }).observe(node, { childList: true, subtree: true, characterData: true })
+  }, failure)
+  await open.click()
+
+  await expect(dialog.getByRole('button', { name: 'Не отменять' })).toBeFocused()
+  await expect(body).not.toHaveAttribute('data-stale-failure')
 })
