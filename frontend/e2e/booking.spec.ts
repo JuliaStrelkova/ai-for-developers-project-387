@@ -29,6 +29,20 @@ async function bookingOf(request: APIRequestContext, eventTypeId: string) {
 
 const slotButtons = (page: Page) => page.getByRole('button', { name: /^\d{2}:\d{2}$/ })
 
+// The first slot on the page by its day and time: other days have the same times.
+async function firstShownSlot(page: Page) {
+  const day = (await page.locator('button[aria-pressed="true"]').getAttribute('aria-label'))!
+  const time = (await slotButtons(page).first().textContent())!
+  // Found only while the page lists the times of this very day.
+  const slot = page
+    .locator('body')
+    .filter({ has: page.getByText(day, { exact: true }) })
+    .getByRole('button', { name: time, exact: true })
+  // A locator that finds nothing would pass the check that the slot is gone.
+  await expect(slot).toHaveCount(1)
+  return { time, slot }
+}
+
 async function fillGuest(page: Page) {
   await page.getByLabel('Имя').fill('Иван Петров')
   await page.getByLabel('Email').fill('ivan@example.com')
@@ -120,7 +134,7 @@ test('гость записывается на слот', async ({ page, request
   const id = await createEventType(request, 'Знакомство')
   await page.goto(`/book/${id}`)
 
-  const time = (await slotButtons(page).first().textContent())!
+  const { time, slot } = await firstShownSlot(page)
   await slotButtons(page).first().click()
   await fillGuest(page)
   await page.getByRole('button', { name: 'Записаться' }).click()
@@ -129,10 +143,10 @@ test('гость записывается на слот', async ({ page, request
   await expect(page.getByText('Знакомство')).toBeVisible()
   await expect(page.getByText(new RegExp(`^${time} – `))).toBeVisible()
 
-  // The booked time is gone for the next guest.
+  // The booked slot is gone for the next guest.
   await page.goto(`/book/${id}`)
   await expect(slotButtons(page).first()).toBeVisible()
-  await expect(slotButtons(page).filter({ hasText: new RegExp(`^${time}$`) })).toHaveCount(0)
+  await expect(slot).toHaveCount(0)
 })
 
 test('гость видит понятную ошибку, если слот заняли', async ({ page, request }) => {
@@ -140,7 +154,7 @@ test('гость видит понятную ошибку, если слот з�
   const { start } = await firstSlot(request, id)
   await page.goto(`/book/${id}`)
 
-  const time = (await slotButtons(page).first().textContent())!
+  const { slot } = await firstShownSlot(page)
   await slotButtons(page).first().click()
   await fillGuest(page)
 
@@ -155,7 +169,7 @@ test('гость видит понятную ошибку, если слот з�
   await expect(page.getByText('Это время уже занято — выберите другое')).toBeVisible()
   await expect(page).toHaveURL(`/book/${id}`)
   await expect(slotButtons(page).first()).toBeVisible()
-  await expect(slotButtons(page).filter({ hasText: new RegExp(`^${time}$`) })).toHaveCount(0)
+  await expect(slot).toHaveCount(0)
 })
 
 test('форма проверяет имя и email', async ({ page, request }) => {
