@@ -394,3 +394,29 @@ test('владелец видит запись гостя в предстоящ�
   await expect(row).toContainText('ivan@example.com')
   await expect(row).toContainText('Обсудим проект')
 })
+
+// Last in the file: in serial mode the tests after a failed one do not run.
+test('данные встречи остаются в диалоге, пока он не исчезнет', async ({ page, request }) => {
+  const { title, time, row } = await openUpcomingWithBooking(page, request)
+  const day = (await row.getByRole('cell').first().textContent())!
+  const meeting = [title, day, `${time} – `, 'Иван Петров', 'ivan@example.com']
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  for (const text of meeting) await expect(dialog).toContainText(text)
+
+  // The closing animation is too short to poll for: note every change that leaves the dialog
+  // on the page without the meeting.
+  await dialog.evaluate((node, meeting) => {
+    // Through the node: the e2e code is type-checked without the DOM globals.
+    const { body, defaultView } = node.ownerDocument
+    new defaultView!.MutationObserver(() => {
+      if (node.isConnected && !meeting.every((text) => node.textContent?.includes(text))) {
+        body.dataset.dialogWithoutMeeting = node.textContent ?? ''
+      }
+    }).observe(body, { childList: true, subtree: true, characterData: true })
+  }, meeting)
+  await dialog.getByRole('button', { name: 'Не отменять' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('body')).not.toHaveAttribute('data-dialog-without-meeting')
+})
