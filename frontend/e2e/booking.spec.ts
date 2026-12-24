@@ -168,6 +168,98 @@ test('форма проверяет имя и email', async ({ page, request }) 
   await expect(page.getByRole('heading', { name: 'Вы записаны' })).toHaveCount(0)
 })
 
+// Books the first free slot of a new event type and opens the owner's list at that meeting.
+async function openUpcomingWithBooking(page: Page, request: APIRequestContext) {
+  const title = `Отмена ${Date.now().toString(36)}`
+  const id = await createEventType(request, title)
+  await page.goto(`/book/${id}`)
+  const time = (await slotButtons(page).first().textContent())!
+  const { start } = await firstSlot(request, id)
+  const booked = await request.post('/api/bookings', {
+    data: { eventTypeId: id, start, guestName: 'Иван Петров', guestEmail: 'ivan@example.com' },
+  })
+  expect(booked.status()).toBe(201)
+
+  await page.goto('/admin/bookings')
+  const row = page.getByRole('row', { name: new RegExp(title) })
+  return { id, title, time, row }
+}
+
+const cancelDialog = (page: Page) => page.getByRole('dialog', { name: 'Отменить встречу?' })
+
+test('владелец отменяет встречу, и гость снова видит это время', async ({ page, request }) => {
+  const { id, title, time, row } = await openUpcomingWithBooking(page, request)
+
+  await row.getByRole('button', { name: /^Отменить/ }).press('Enter')
+  const dialog = cancelDialog(page)
+  await expect(dialog).toContainText(title)
+  await expect(dialog).toContainText(/\d+ [а-я]+/)
+  await expect(dialog).toContainText(`${time} – `)
+  await expect(dialog).toContainText('Иван Петров')
+  await expect(dialog).toContainText('ivan@example.com')
+  await dialog.getByRole('button', { name: 'Отменить встречу' }).press('Enter')
+
+  await expect(dialog).toBeHidden()
+  await expect(row).toHaveCount(0)
+
+  await page.goto(`/book/${id}`)
+  await expect(slotButtons(page).first()).toHaveText(time)
+})
+
+test('закрытие диалога без подтверждения оставляет встречу в списке', async ({ page, request }) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  const open = row.getByRole('button', { name: /^Отменить/ })
+  const dialog = cancelDialog(page)
+
+  await open.press('Enter')
+  await dialog.getByRole('button', { name: 'Не отменять' }).press('Enter')
+  await expect(dialog).toBeHidden()
+
+  await open.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  await page.reload()
+  await expect(row).toBeVisible()
+})
+
+test('владелец видит, что отменить не удалось', async ({ page, request }) => {
+  const { row } = await openUpcomingWithBooking(page, request)
+  let requests = 0
+  let fail = () => {}
+  const held = new Promise<void>((resolve) => (fail = resolve))
+  await page.route('**/api/bookings/*', async (route) => {
+    requests++
+    await held
+    await route.fulfill({ status: 500, json: { message: 'Внутренняя ошибка сервера' } })
+  })
+
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  const dialog = cancelDialog(page)
+  const confirm = dialog.getByRole('button', { name: 'Отменить встречу' })
+  await confirm.click()
+
+  // While the request is on its way there is nothing to press twice.
+  await expect(confirm).toHaveAttribute('data-loading', 'true')
+  await expect(confirm).toBeDisabled()
+  fail()
+
+  await expect(dialog.getByText('Не удалось отменить встречу')).toBeVisible()
+  await expect(row).toHaveCount(1)
+  expect(requests).toBe(1)
+
+  // No answer at all reads the same way.
+  await page.unroute('**/api/bookings/*')
+  await page.route('**/api/bookings/*', (route) => route.abort())
+  await dialog.getByRole('button', { name: 'Не отменять' }).click()
+  await row.getByRole('button', { name: /^Отменить/ }).click()
+  await expect(dialog.getByText('Не удалось отменить встречу')).toHaveCount(0)
+  await confirm.click()
+  await expect(dialog.getByText('Не удалось отменить встречу')).toBeVisible()
+  await expect(row).toHaveCount(1)
+})
+
 test('владелец видит запись гостя в предстоящих встречах', async ({ page, request }) => {
   const title = `Разбор ${Date.now().toString(36)}`
   const id = await createEventType(request, title)

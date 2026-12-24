@@ -300,3 +300,104 @@ export const useCreateBooking = <TError = Error,
       > => {
       return useMutation(getCreateBookingMutationOptions(options), queryClient);
     }
+    export type cancelBookingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type cancelBookingResponse404 = {
+  data: Error
+  status: 404
+}
+
+export type cancelBookingResponseSuccess = (cancelBookingResponse204) & {
+  headers: Headers;
+};
+export type cancelBookingResponseError = (cancelBookingResponse404) & {
+  headers: Headers;
+};
+
+export type cancelBookingResponse = (cancelBookingResponseSuccess | cancelBookingResponseError)
+
+export const getCancelBookingUrl = (id: string,) => {
+
+
+
+
+  return `/api/bookings/${id}`
+}
+
+/**
+ * Отменить бронирование: оно удаляется без следа, его время снова свободно.
+ * 404, если такого бронирования нет или оно уже отменено.
+ */
+export const cancelBooking = async (id: string, options?: RequestInit): Promise<cancelBookingResponse> => {
+
+  const res = await fetch(getCancelBookingUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+)
+
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: cancelBookingResponse['data'] = body ? JSON.parse(body) : undefined
+  return { data, status: res.status, headers: res.headers } as cancelBookingResponse
+}
+
+
+
+
+
+export const getCancelBookingMutationKey = () => ['cancelBooking'] as const;
+
+export const getCancelBookingMutationOptions = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelBooking>>, TError,CancelBookingMutationVariables, TContext>, fetch?: RequestInit}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelBooking>>, TError,CancelBookingMutationVariables, TContext> => {
+
+const mutationKey = getCancelBookingMutationKey();
+const {mutation: mutationOptions, fetch: fetchOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, fetch: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelBooking>>, CancelBookingMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelBooking(id,fetchOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelBookingMutationResult = NonNullable<Awaited<ReturnType<typeof cancelBooking>>>
+
+    export type CancelBookingMutationError = Error
+    export type CancelBookingMutationVariables = {id: string}
+
+    /**
+ * Отменить бронирование: оно удаляется без следа, его время снова свободно.
+ * 404, если такого бронирования нет или оно уже отменено.
+ */
+export const useCancelBooking = <TError = Error,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelBooking>>, TError,CancelBookingMutationVariables, TContext>, fetch?: RequestInit}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelBooking>>,
+        TError,
+        CancelBookingMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelBookingMutationOptions(options), queryClient);
+    }
