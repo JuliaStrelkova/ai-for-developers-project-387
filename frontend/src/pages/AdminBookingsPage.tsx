@@ -94,6 +94,15 @@ function meetingTime(b: Booking, timeZone: string) {
   }
 }
 
+// Stands next to every time on the page: the open dialog covers the one above the list.
+function ZoneNote({ timeZone }: { timeZone: string }) {
+  return (
+    <Text size="sm" c="dimmed">
+      Время указано по часовому поясу {formatZone(timeZone)}
+    </Text>
+  )
+}
+
 function BookingsTable({
   list,
   timeZone,
@@ -105,10 +114,8 @@ function BookingsTable({
 }) {
   return (
     <>
-      <Text size="sm" c="dimmed" mb="sm">
-        Время указано по часовому поясу {formatZone(timeZone)}
-      </Text>
-      <Table verticalSpacing="sm">
+      <ZoneNote timeZone={timeZone} />
+      <Table mt="sm" verticalSpacing="sm">
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Дата</Table.Th>
@@ -229,6 +236,7 @@ function CancelDialog({
             <Text fw={600}>{booking.eventTypeTitle}</Text>
             <Text>{time.day}</Text>
             <Text>{time.range}</Text>
+            <ZoneNote timeZone={timeZone} />
             <Text mt="xs">{booking.guestName}</Text>
             <Text c="dimmed">{booking.guestEmail}</Text>
           </div>

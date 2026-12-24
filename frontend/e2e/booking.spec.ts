@@ -196,12 +196,15 @@ test('владелец отменяет встречу, и гость снова
   const day = (await row.getByRole('cell').first().textContent())!
   const open = row.getByRole('button', { name: /^Отменить/ })
   await expect(open).toHaveAccessibleName(`Отменить встречу: Иван Петров, ${day}, ${time}`)
+  // Read before the dialog is open: it covers the list and names the zone itself.
+  const zone = (await page.getByText(/^Время указано по часовому поясу/).textContent())!
 
   await open.press('Enter')
   const dialog = cancelDialog(page)
   await expect(dialog).toContainText(title)
   await expect(dialog).toContainText(day)
   await expect(dialog).toContainText(`${time} – `)
+  await expect(dialog).toContainText(zone)
   await expect(dialog).toContainText('Иван Петров')
   await expect(dialog).toContainText('ivan@example.com')
   await dialog.getByRole('button', { name: 'Отменить встречу' }).press('Enter')
